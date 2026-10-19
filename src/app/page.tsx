@@ -29,6 +29,14 @@ export default async function DashboardPage() {
   // into the received pins' prices (then it's in ownedCost/soldCost already).
   const tradeShippingCost = tradeShipping.reduce((sum, t) => sum + (t.shippingCost ?? 0), 0);
   const totalPaid = ownedCost + soldCost + tradeShippingCost;
+  // Where the money went: boards (series "Board") vs pins vs shipping paid to
+  // acquire pins (trades). Shipping on pins you SELL is a separate account and
+  // is never part of this — it lives in "Money collected" / the Sold page.
+  const isBoard = (series: string | null) => series?.trim().toLowerCase() === "board";
+  const boardCost = [...ownedPins, ...soldPins]
+    .filter((p) => isBoard(p.series))
+    .reduce((sum, p) => sum + (lineTotal(p.pricePaid, p.quantity) ?? 0), 0);
+  const pinsCost = ownedCost + soldCost - boardCost;
   // Cash actually in hand from sales: price minus the fee and shipping you paid.
   const moneyCollected = soldPins.reduce(
     (sum, p) => sum + ((p.soldPrice ?? 0) - (p.soldFee ?? 0) - (p.shippingCost ?? 0)),
@@ -62,7 +70,16 @@ export default async function DashboardPage() {
       value: totalPins.toString(),
       hint: `${ownedPins.length} different pins`,
     },
-    { label: "Total paid", value: formatCurrency(totalPaid), hint: "All-time: pins (sold ones too) plus trade shipping" },
+    {
+      label: "Total paid",
+      value: formatCurrency(totalPaid),
+      hint: "All-time, sold pins included",
+      breakdown: [
+        { label: "Pins", amount: pinsCost },
+        { label: "Boards", amount: boardCost },
+        { label: "Shipping to acquire pins", amount: tradeShippingCost },
+      ],
+    },
     { label: "Money collected", value: formatCurrency(moneyCollected), hint: "From sales, after fees and shipping" },
     {
       label: "Estimated worth",
@@ -99,6 +116,16 @@ export default async function DashboardPage() {
               {stat.value}
             </div>
             {"hint" in stat ? <div className="text-xs text-slate-500">{stat.hint}</div> : null}
+            {"breakdown" in stat && stat.breakdown ? (
+              <ul className="mt-2 space-y-0.5 border-t border-white/5 pt-2 text-xs text-slate-400">
+                {stat.breakdown.map((line) => (
+                  <li key={line.label} className="flex justify-between">
+                    <span>{line.label}</span>
+                    <span className="text-slate-300">{formatCurrency(line.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         ))}
       </div>
