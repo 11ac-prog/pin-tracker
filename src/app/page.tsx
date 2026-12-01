@@ -1,42 +1,42 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { formatCurrency, formatDate, lineTotal } from "@/lib/format";
-import { PinStatus } from "@/generated/prisma/client";
+import { AcquisitionMethod, PinStatus } from "@/generated/prisma/client";
+import { SPEND_BASELINE } from "@/lib/spend";
 import { cardClass, statLabelClass } from "@/components/form";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const [ownedPins, soldPins, wishlistCount, tradeCount, tradeShipping] = await Promise.all([
+  const [ownedPins, soldPins, wishlistCount, tradeCount, newPurchases, newTrades] = await Promise.all([
     prisma.pin.findMany({ where: { status: PinStatus.OWNED }, orderBy: { createdAt: "desc" } }),
     prisma.pin.findMany({ where: { status: PinStatus.SOLD } }),
     prisma.wishlistItem.count(),
     prisma.trade.count(),
+    // Only what was bought (not traded or gifted) after the baseline cut-off.
+    prisma.purchase.findMany({
+      where: { createdAt: { gt: SPEND_BASELINE.since }, acquisitionMethod: AcquisitionMethod.BOUGHT },
+      select: { quantity: true, pricePaid: true, pin: { select: { series: true } } },
+    }),
     prisma.trade.findMany({
-      where: { shippingCost: { not: null }, shippingInPinCost: false },
+      where: { createdAt: { gt: SPEND_BASELINE.since }, shippingCost: { not: null } },
       select: { shippingCost: true },
     }),
   ]);
 
-  // Cost of what you still own: what unrealized gain is measured against.
-  const ownedCost = ownedPins.reduce((sum, p) => sum + (lineTotal(p.pricePaid, p.quantity) ?? 0), 0);
-  // All-time spend: pins you've sold still count, so a sale never lowers it.
-  // (A sold pin keeps its cost on its own row — a partial sale just splits
-  // the quantity between the owned and sold rows — and trades carry cost
-  // from the pins given to the pins received, so this stays put through both.)
-  const soldCost = soldPins.reduce((sum, p) => sum + (lineTotal(p.pricePaid, p.quantity) ?? 0), 0);
-  // Shipping paid on trades is money out too — unless it was already spread
-  // into the received pins' prices (then it's in ownedCost/soldCost already).
-  const tradeShippingCost = tradeShipping.reduce((sum, t) => sum + (t.shippingCost ?? 0), 0);
-  const totalPaid = ownedCost + soldCost + tradeShippingCost;
-  // Where the money went: boards (series "Board") vs pins vs shipping paid to
-  // acquire pins (trades). Shipping on pins you SELL is a separate account and
-  // is never part of this — it lives in "Money collected" / the Sold page.
+  // Total paid is a running total: the agreed baseline plus exactly what you
+  // paid for each purchase logged since (see src/lib/spend.ts). It is NOT
+  // worked out from pin prices × quantities, so sales, gifts and trades can
+  // never move it. Shipping on pins you SELL is a separate account and is never
+  // part of this — it lives in "Money collected" / the Sold page.
   const isBoard = (series: string | null) => series?.trim().toLowerCase() === "board";
-  const boardCost = [...ownedPins, ...soldPins]
-    .filter((p) => isBoard(p.series))
-    .reduce((sum, p) => sum + (lineTotal(p.pricePaid, p.quantity) ?? 0), 0);
-  const pinsCost = ownedCost + soldCost - boardCost;
+  const spentOn = (rows: typeof newPurchases) =>
+    rows.reduce((sum, p) => sum + p.quantity * (p.pricePaid ?? 0), 0);
+  const boardCost = SPEND_BASELINE.boards + spentOn(newPurchases.filter((p) => isBoard(p.pin.series)));
+  const pinsCost = SPEND_BASELINE.pins + spentOn(newPurchases.filter((p) => !isBoard(p.pin.series)));
+  const tradeShippingCost =
+    SPEND_BASELINE.shipping + newTrades.reduce((sum, t) => sum + (t.shippingCost ?? 0), 0);
+  const totalPaid = pinsCost + boardCost + tradeShippingCost;
   // Cash actually in hand from sales: price minus the fee and shipping you paid.
   const moneyCollected = soldPins.reduce(
     (sum, p) => sum + ((p.soldPrice ?? 0) - (p.soldFee ?? 0) - (p.shippingCost ?? 0)),
@@ -73,7 +73,7 @@ export default async function DashboardPage() {
     {
       label: "Total paid",
       value: formatCurrency(totalPaid),
-      hint: "All-time, sold pins included",
+      hint: "Everything spent on pins, adds up as you log purchases",
       breakdown: [
         { label: "Pins", amount: pinsCost },
         { label: "Boards", amount: boardCost },

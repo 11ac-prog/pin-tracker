@@ -39,9 +39,10 @@ model Pin {
   // Cached aggregates, kept in sync by the purchase helpers whenever a
   // Purchase is added/edited/deleted: quantity is total currently owned
   // (purchases add to it, sells/trades subtract from it directly, same as
-  // before); pricePaid is the quantity-weighted average cost across every
-  // purchase ever recorded for this pin, regardless of how much has since
-  // been sold — that average is what sell/trade cost-basis math uses.
+  // before); pricePaid is the cost per unit of what is currently OWNED. Adding
+  // units blends them with the owned cost (quantity × pricePaid) — it is never
+  // re-averaged over units already sold, and a sold row keeps the price it had
+  // when sold. That price is what sell/trade cost-basis math uses.
   quantity          Int               @default(1)
   pricePaid         Float?
   currentValue      Float?
