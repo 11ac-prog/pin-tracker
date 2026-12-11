@@ -10,7 +10,9 @@ import { MethodBadge } from "@/components/pins/MethodBadge";
 import { AddPurchaseButton } from "@/components/pins/PurchaseForm";
 import { CollectionScroll } from "@/components/pins/CollectionScroll";
 import { CollectionSearch } from "@/components/pins/CollectionSearch";
+import { CollectionSummary } from "@/components/pins/CollectionSummary";
 import { NO_SERIES } from "@/lib/collection-filter";
+import { seriesWhere, summarizeCollection } from "@/lib/collection-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +66,7 @@ export default async function PinsPage(props: PageProps<"/pins">) {
 
   const seriesFilter = typeof searchParams.series === "string" ? searchParams.series.trim() : "";
 
-  const [pins, totalOwned, seriesGroups] = await Promise.all([
+  const [pins, totalOwned, seriesGroups, collectionPins] = await Promise.all([
     prisma.pin.findMany({
       where: {
         status: PinStatus.OWNED,
@@ -91,7 +93,30 @@ export default async function PinsPage(props: PageProps<"/pins">) {
       _count: { _all: true },
       _sum: { quantity: true },
     }),
+    // Whole collection (owned and sold, ignoring the search box) for the
+    // summary card — only when one collection is picked.
+    seriesFilter
+      ? prisma.pin.findMany({
+          where: seriesWhere(seriesFilter),
+          select: {
+            status: true,
+            quantity: true,
+            pricePaid: true,
+            currentValue: true,
+            soldPrice: true,
+            soldFee: true,
+            shippingCost: true,
+          },
+        })
+      : Promise.resolve(null),
   ]);
+
+  const collectionSummary = collectionPins
+    ? summarizeCollection(
+        collectionPins.filter((p) => p.status === PinStatus.OWNED),
+        collectionPins.filter((p) => p.status === PinStatus.SOLD),
+      )
+    : null;
 
   // "Different" = distinct cards; "total" = every physical pin (sum of quantities).
   const totalOwnedQty = seriesGroups.reduce((sum, g) => sum + (g._sum.quantity ?? 0), 0);
@@ -163,6 +188,18 @@ export default async function PinsPage(props: PageProps<"/pins">) {
       </div>
 
       <CollectionSearch initialQuery={q} view={view} series={seriesFilter} seriesOptions={seriesOptions} />
+
+      {collectionSummary ? (
+        <CollectionSummary
+          name={
+            seriesFilter === NO_SERIES
+              ? "No collection set"
+              : (seriesOptions.find((o) => o.name.toLowerCase() === seriesFilter.toLowerCase())?.name ??
+                seriesFilter)
+          }
+          summary={collectionSummary}
+        />
+      ) : null}
 
       {pins.length === 0 && (q || seriesFilter) ? (
         <div className={`${cardClass} border-dashed p-10 text-center text-slate-500`}>
