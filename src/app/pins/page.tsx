@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
-import { formatCurrency, formatDate, gainLabel, gainToneClass, lineTotal } from "@/lib/format";
+import { formatCurrency, formatDate, gainLabel, gainToneClass } from "@/lib/format";
 import { addPurchaseAction, deletePin } from "./actions";
 import { DeleteButton } from "@/components/DeleteButton";
 import { cardClass, primaryButtonClass, secondaryButtonClass } from "@/components/form";
@@ -216,10 +216,10 @@ export default async function PinsPage(props: PageProps<"/pins">) {
       ) : view === "cards" ? (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {pins.map((pin) => {
-            const totalPaid = lineTotal(pin.pricePaid, pin.quantity);
-            const totalWorth = lineTotal(pin.currentValue, pin.quantity);
-            const gain =
-              totalWorth !== null && totalPaid !== null ? totalWorth - totalPaid : null;
+            // Per pin (one unit), not the whole ×N stack.
+            const paid = pin.pricePaid;
+            const worth = pin.currentValue;
+            const gain = worth !== null && paid !== null ? worth - paid : null;
             return (
               <div key={pin.id} className={`${cardClass} flex flex-col overflow-hidden`}>
                 <Link href={`/pins/${pin.id}`}>
@@ -269,11 +269,11 @@ export default async function PinsPage(props: PageProps<"/pins">) {
                     <dd className="text-right">
                       <MethodBadge method={pin.acquisitionMethod} />
                     </dd>
-                    <dt className="text-slate-500">Paid</dt>
-                    <dd className="text-right text-slate-300">{formatCurrency(totalPaid)}</dd>
-                    <dt className="text-slate-500">Worth</dt>
-                    <dd className="text-right text-slate-300">{formatCurrency(totalWorth)}</dd>
-                    <dt className="text-slate-500">Gain / Loss</dt>
+                    <dt className="text-slate-500">Paid{pin.quantity > 1 ? " each" : ""}</dt>
+                    <dd className="text-right text-slate-300">{formatCurrency(paid)}</dd>
+                    <dt className="text-slate-500">Worth{pin.quantity > 1 ? " each" : ""}</dt>
+                    <dd className="text-right text-slate-300">{formatCurrency(worth)}</dd>
+                    <dt className="text-slate-500">Gain / Loss{pin.quantity > 1 ? " each" : ""}</dt>
                     <dd className={`text-right font-bold ${gainToneClass(gain)}`}>
                       {gainLabel(gain)}
                     </dd>
@@ -296,18 +296,18 @@ export default async function PinsPage(props: PageProps<"/pins">) {
                   <th className="px-4 py-3">Pin</th>
                   <th className="px-4 py-3">Acquired</th>
                   <th className="px-4 py-3">Method</th>
-                  <th className="px-4 py-3 text-right">Paid</th>
-                  <th className="px-4 py-3 text-right">Worth</th>
-                  <th className="px-4 py-3 text-right">Gain / Loss</th>
+                  <th className="px-4 py-3 text-right">Paid (each)</th>
+                  <th className="px-4 py-3 text-right">Worth (each)</th>
+                  <th className="px-4 py-3 text-right">Gain / Loss (each)</th>
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {pins.map((pin) => {
-                  const totalPaid = lineTotal(pin.pricePaid, pin.quantity);
-                  const totalWorth = lineTotal(pin.currentValue, pin.quantity);
-                  const gain =
-                    totalWorth !== null && totalPaid !== null ? totalWorth - totalPaid : null;
+                  // Per pin (one unit), not the whole ×N stack.
+                  const paid = pin.pricePaid;
+                  const worth = pin.currentValue;
+                  const gain = worth !== null && paid !== null ? worth - paid : null;
                   return (
                     <tr key={pin.id} className="transition hover:bg-white/[0.03]">
                       <td className="px-4 py-3">
@@ -348,10 +348,10 @@ export default async function PinsPage(props: PageProps<"/pins">) {
                         <MethodBadge method={pin.acquisitionMethod} />
                       </td>
                       <td className="px-4 py-3 text-right text-slate-300">
-                        {formatCurrency(totalPaid)}
+                        {formatCurrency(paid)}
                       </td>
                       <td className="px-4 py-3 text-right text-slate-300">
-                        {formatCurrency(totalWorth)}
+                        {formatCurrency(worth)}
                       </td>
                       <td className={`px-4 py-3 text-right font-bold ${gainToneClass(gain)}`}>
                         {gainLabel(gain)}
